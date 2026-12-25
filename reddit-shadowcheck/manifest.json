@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Reddit Shadowcheck",
+  "version": "1.1",
+  "description": "Shows whether your Reddit comments are publicly visible or silently removed.",
+  "permissions": [],
+  "host_permissions": ["*://*.reddit.com/*"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.reddit.com/user/*",
+        "https://old.reddit.com/user/*",
+        "https://www.reddit.com/r/*/comments/*",
+        "https://old.reddit.com/r/*/comments/*"
+      ],
+      "js": ["reddit-html.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

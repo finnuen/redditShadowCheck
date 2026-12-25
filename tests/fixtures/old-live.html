@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Old Reddit live thread smoke fixture</title>
+</head>
+<body>
+  <div class="user"><a href="/user/alice">alice</a></div>
+
+  <div class="thing comment" data-fullname="t1_ovis1" data-author="alice" data-permalink="/r/test/comments/post1/title/ovis1/">
+    <div class="tagline"><a class="author">alice</a> · <a href="/r/test/comments/post1/title/ovis1/">permalink</a></div>
+    <div class="comment-body">Old visible comment</div>
+    <div class="child">
+      <div class="thing comment" data-fullname="t1_orem1" data-author="alice" data-permalink="/r/test/comments/post1/title/orem1/">
+        <div class="tagline"><a class="author">alice</a></div>
+        <div class="comment-body">Old removed reply</div>
+      </div>
+      <div class="thing comment" data-fullname="t1_obob1" data-author="bob" data-permalink="/r/test/comments/post1/title/obob1/">
+        <div class="tagline"><a class="author">bob</a></div>
+        <div class="comment-body">Bob's comment</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="thing comment" data-fullname="t1_oerr1" data-author="alice" data-permalink="/r/test/comments/post1/title/oerr1/">
+    <div class="tagline"><a class="author">alice</a></div>
+    <div class="comment-body">Old error comment</div>
+  </div>
+
+  <script src="/tests/fixtures/mock-reddit.js"></script>
+  <script src="/reddit-shadowcheck/reddit-html.js"></script>
+  <script src="/reddit-shadowcheck/content.js"></script>
+</body>
+</html>

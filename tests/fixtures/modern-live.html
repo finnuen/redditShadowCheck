@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Modern live thread smoke fixture</title>
+</head>
+<body>
+  <shreddit-app username="alice">
+    <main>
+      <shreddit-comment author="alice" thingid="t1_vis1" permalink="/r/test/comments/post1/title/vis1/">
+        <div slot="commentMeta"><span>alice · 1h</span> <a href="/r/test/comments/post1/title/vis1/">permalink</a></div>
+        <div>Parent visible comment</div>
+        <shreddit-comment author="alice" thingid="t1_rem1" permalink="/r/test/comments/post1/title/rem1/">
+          <div slot="commentMeta"><span>alice · 50m</span></div>
+          <div>Child removed comment</div>
+          <shreddit-comment author="bob" thingid="t1_bob1" permalink="/r/test/comments/post1/title/bob1/">
+            <div slot="commentMeta"><span>bob</span></div>
+            <div>Someone else's comment</div>
+          </shreddit-comment>
+          <shreddit-comment author="alice" thingid="t1_rate1" permalink="/r/test/comments/post1/title/rate1/">
+            <div slot="commentMeta"><span>alice</span></div>
+            <div>Rate limited comment</div>
+          </shreddit-comment>
+        </shreddit-comment>
+        <shreddit-comment author="alice" thingid="t1_err1" permalink="/r/test/comments/post1/title/err1/">
+          <div slot="commentMeta"><span>alice</span></div>
+          <div>Error comment</div>
+        </shreddit-comment>
+      </shreddit-comment>
+
+      <shreddit-comment id="fresh-host" author="alice" thingid="t1_fresh1">
+        <div slot="commentMeta"><span>alice · now</span></div>
+        <div>Fresh comment without a permalink yet</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="carol" thingid="t1_other1" permalink="/r/test/comments/post1/title/other1/">
+        <div slot="commentMeta"><span>carol</span></div>
+        <div>Not mine</div>
+      </shreddit-comment>
+    </main>
+  </shreddit-app>
+
+  <script src="/tests/fixtures/mock-reddit.js"></script>
+  <script src="/reddit-shadowcheck/reddit-html.js"></script>
+  <script src="/reddit-shadowcheck/content.js"></script>
+  <script>
+    // A freshly posted comment gets its permalink after the first scan.
+    setTimeout(() => {
+      document.getElementById("fresh-host").setAttribute(
+        "permalink",
+        "/r/test/comments/post1/title/fresh1/"
+      );
+    }, 2500);
+
+    // Clicking a resolved badge must re-queue it.
+    setTimeout(() => {
+      document.querySelector('.rsc-badge[data-rsc-comment-id="rem1"]').click();
+    }, 5500);
+
+    setTimeout(() => {
+      const report = document.createElement("pre");
+      report.id = "report";
+      report.textContent = JSON.stringify({
+        sent: window.__rscSent.map((m) => ({
+          id: m.id,
+          at: m.at,
+          credentials: m.credentials,
+          accept: m.accept,
+        })),
+      });
+      document.body.appendChild(report);
+    }, 6800);
+  </script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Old Reddit profile smoke fixture</title>
+</head>
+<body>
+  <div class="user"><a href="/user/alice">alice</a></div>
+
+  <div class="thing comment" data-fullname="t1_oprof1" data-author="alice" data-permalink="/r/test/comments/post1/title/oprof1/">
+    <div class="tagline"><a class="author">alice</a></div>
+    <div class="comment-body">Old profile visible</div>
+  </div>
+
+  <div class="thing comment" data-fullname="t1_oprof2" data-author="alice" data-permalink="/r/test/comments/post1/title/oprof2/">
+    <div class="tagline"><a class="author">alice</a></div>
+    <div class="comment-body">Old profile removed</div>
+  </div>
+
+  <script>
+    try { history.replaceState(null, "", "/user/alice/old/"); } catch {}
+  </script>
+  <script src="/tests/fixtures/mock-reddit.js"></script>
+  <script src="/reddit-shadowcheck/reddit-html.js"></script>
+  <script src="/reddit-shadowcheck/content.js"></script>
+</body>
+</html>

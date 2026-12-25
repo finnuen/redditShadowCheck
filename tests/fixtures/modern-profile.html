@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Modern profile smoke fixture</title>
+</head>
+<body>
+  <shreddit-app username="alice">
+    <main>
+      <shreddit-profile-comment comment-id="prof1">
+        <header><a href="/r/test/comments/post2/title/prof1/?utm_source=share">permalink</a></header>
+        <div>Profile comment visible</div>
+      </shreddit-profile-comment>
+
+      <shreddit-profile-comment id="comment-prof2">
+        <div><a href="/r/test/comments/post2/title/prof2/">permalink</a></div>
+        <div>Profile comment removed</div>
+      </shreddit-profile-comment>
+
+      <shreddit-profile-comment id="comment-prof3" permalink="/r/test/comments/post2/title/prof3/">
+        <div><a href="/r/test/comments/post2/title/prof3/">permalink</a></div>
+        <div>Profile comment using permalink attribute</div>
+      </shreddit-profile-comment>
+    </main>
+  </shreddit-app>
+
+  <!-- Any static server rooted at the repo can open this fixture; make the
+       path look like a profile page so isProfilePage() takes the profile branch. -->
+  <script>
+    try { history.replaceState(null, "", "/user/alice/"); } catch {}
+  </script>
+  <script src="/tests/fixtures/mock-reddit.js"></script>
+  <script src="/reddit-shadowcheck/reddit-html.js"></script>
+  <script src="/reddit-shadowcheck/content.js"></script>
+</body>
+</html>

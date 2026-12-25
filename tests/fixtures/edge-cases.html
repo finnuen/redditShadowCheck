@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Error and edge-case smoke fixture</title>
+</head>
+<body>
+  <shreddit-app username="alice">
+    <main>
+      <shreddit-comment author="alice" thingid="t1_block1" permalink="/r/test/comments/post1/title/block1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Public page is a network-security block page</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="alice" thingid="t1_login1" permalink="/r/test/comments/post1/title/login1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Public page is a login wall</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="alice" thingid="t1_media1" permalink="/r/test/comments/post1/title/media1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Media-only comment</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="alice" thingid="t1_empty1" permalink="/r/test/comments/post1/title/empty1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Empty public comment element</div>
+      </shreddit-comment>
+    </main>
+  </shreddit-app>
+
+  <script src="/tests/fixtures/mock-reddit.js"></script>
+  <script src="/reddit-shadowcheck/reddit-html.js"></script>
+  <script src="/reddit-shadowcheck/content.js"></script>
+</body>
+</html>

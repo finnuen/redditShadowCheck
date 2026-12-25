@@ -1,0 +1,542 @@
+// content.js — Reddit Shadowcheck.
+//
+// Finds the logged-in user's comments on profile pages and live post threads,
+// checks each permalink against Reddit's logged-out HTML thread page (via
+// reddit-html.js, loaded first), and mounts a small clickable status pill
+// beside the comment metadata.
+
+(() => {
+  "use strict";
+
+  const publicCheck = globalThis.RedditShadowcheckHtml;
+  const CHECK_INTERVAL_MS = 1000;
+  const SCAN_DELAY_MS = 120;
+  const BADGE_CLASS = "rsc-badge";
+  const VALID_STATUSES = new Set(["visible", "removed", "ratelimited", "error"]);
+
+  const STATUS_TEXT = {
+    pending: "Checking…",
+    visible: "● Visible",
+    removed: "● Removed",
+    ratelimited: "Rate limited",
+    error: "Check failed",
+  };
+
+  const PALETTES = {
+    light: {
+      pending: { bg: "rgba(128, 128, 128, 0.16)", fg: "#4b5563", border: "rgba(107, 114, 128, 0.35)" },
+      visible: { bg: "rgba(34, 197, 94, 0.16)", fg: "#15803d", border: "rgba(22, 163, 74, 0.38)" },
+      removed: { bg: "rgba(239, 68, 68, 0.14)", fg: "#b91c1c", border: "rgba(220, 38, 38, 0.38)" },
+      ratelimited: { bg: "rgba(245, 158, 11, 0.18)", fg: "#b45309", border: "rgba(217, 119, 6, 0.42)" },
+      error: { bg: "rgba(156, 163, 175, 0.18)", fg: "#4b5563", border: "rgba(107, 114, 128, 0.32)" },
+    },
+    dark: {
+      pending: { bg: "rgba(156, 163, 175, 0.20)", fg: "#d1d5db", border: "rgba(156, 163, 175, 0.38)" },
+      visible: { bg: "rgba(34, 197, 94, 0.20)", fg: "#86efac", border: "rgba(74, 222, 128, 0.42)" },
+      removed: { bg: "rgba(239, 68, 68, 0.22)", fg: "#fca5a5", border: "rgba(248, 113, 113, 0.48)" },
+      ratelimited: { bg: "rgba(245, 158, 11, 0.22)", fg: "#fcd34d", border: "rgba(251, 191, 36, 0.48)" },
+      error: { bg: "rgba(156, 163, 175, 0.20)", fg: "#d1d5db", border: "rgba(156, 163, 175, 0.34)" },
+    },
+  };
+
+  // commentId -> record. A record owns one badge and at most one queued check.
+  const records = new Map();
+  const queue = [];
+  let busy = false;
+  let lastCheckFinishedAt = 0;
+  let scanPending = false;
+  let darkTheme = false;
+
+  function normalizeId(value) {
+    if (value === null || value === undefined) return "";
+    let id = String(value).trim();
+    if (!id) return "";
+    if (id.startsWith("thing_t1_")) id = id.slice(9);
+    else if (id.startsWith("t1_")) id = id.slice(3);
+    else if (id.startsWith("comment-")) id = id.slice(8);
+    return id.toLowerCase();
+  }
+
+  function normalizeUsername(value) {
+    if (typeof value !== "string") return "";
+    let name = value.trim();
+    if (name.toLowerCase().startsWith("u/")) name = name.slice(2);
+    return name.trim().toLowerCase();
+  }
+
+  function getUsername() {
+    const app = document.querySelector("shreddit-app");
+    const modern = normalizeUsername(app ? app.getAttribute("username") : "");
+    if (modern && modern !== "login or register") return modern;
+
+    const ignored = new Set(["login or register", "login", "register", "logout"]);
+    for (const anchor of document.querySelectorAll(".user a")) {
+      const name = normalizeUsername(anchor.textContent || "");
+      if (name && !ignored.has(name)) return name;
+    }
+    return "";
+  }
+
+  function isProfilePage() {
+    return /^\/(?:user|u)\/[^/]+/i.test(location.pathname);
+  }
+
+  // Query only nodes that belong to this comment, not to a nested comment
+  // inside it. Live-thread shreddit-comment and old-reddit .thing.comment
+  // elements both contain their child comments.
+  function findOwn(el, selector, boundarySelector) {
+    for (const match of el.querySelectorAll(selector)) {
+      if (match.closest(boundarySelector) === el) return match;
+    }
+    return null;
+  }
+
+  function idFromPermalink(href) {
+    if (!href) return "";
+    let pathname;
+    try {
+      pathname = new URL(href, location.href).pathname;
+    } catch {
+      return "";
+    }
+
+    const parts = pathname.split("/").filter(Boolean);
+    const commentIndex = parts.lastIndexOf("comment");
+    if (commentIndex !== -1 && parts[commentIndex + 1]) {
+      return normalizeId(parts[commentIndex + 1]);
+    }
+
+    const commentsIndex = parts.indexOf("comments");
+    if (commentsIndex === -1) return "";
+    // /r/<sub>/comments/<postId>/<slug>/<commentId>/
+    if (parts.length >= commentsIndex + 4) {
+      return normalizeId(parts[parts.length - 1]);
+    }
+    return "";
+  }
+
+  function findPermalink(el, boundarySelector) {
+    const attr = el.getAttribute("permalink");
+    if (attr) return attr;
+
+    const selectors = [
+      '[slot="commentMeta"] a[href*="/comments/"]',
+      '[slot="commentMeta"] a[href*="/comment/"]',
+      'header a[href*="/comments/"]',
+      'header a[href*="/comment/"]',
+      'a[href*="/comment/"]',
+      'a[href*="/comments/"]',
+    ];
+    for (const selector of selectors) {
+      const anchor = findOwn(el, selector, boundarySelector);
+      const href = anchor ? anchor.getAttribute("href") : "";
+      if (href) return href;
+    }
+    return null;
+  }
+
+  function readModernProfileComment(el) {
+    const boundary = "shreddit-profile-comment, shreddit-comment";
+    const permalink = findPermalink(el, boundary);
+    const fromPermalink = idFromPermalink(permalink);
+
+    let id = normalizeId(el.getAttribute("comment-id"));
+    if (!id) id = fromPermalink || normalizeId(el.id);
+    if (!id) return null;
+
+    const mount = findOwn(el, "div, header", boundary) || el;
+    return { id, permalink, el, mount };
+  }
+
+  function readModernLiveComment(el, username) {
+    if (!username) return null;
+    const author = normalizeUsername(el.getAttribute("author"));
+    if (author !== username) return null;
+
+    const boundary = "shreddit-comment";
+    const permalink = findPermalink(el, boundary);
+    const fromPermalink = idFromPermalink(permalink);
+
+    let id = normalizeId(el.getAttribute("thingid"));
+    if (!id) id = fromPermalink || normalizeId(el.id);
+    if (!id) return null;
+
+    const mount =
+      findOwn(el, '[slot="commentMeta"]', boundary) ||
+      findOwn(el, "header", boundary) ||
+      el;
+    return { id, permalink, el, mount };
+  }
+
+  function readOldComment(el, username, profilePage) {
+    if (!profilePage) {
+      const author = normalizeUsername(el.getAttribute("data-author"));
+      if (!username || author !== username) return null;
+    }
+
+    const boundary = ".thing.comment";
+    const permalink =
+      el.getAttribute("data-permalink") || findPermalink(el, boundary);
+    const fromPermalink = idFromPermalink(permalink);
+
+    let id = normalizeId(el.getAttribute("data-fullname"));
+    if (!id) id = fromPermalink || normalizeId(el.id);
+    if (!id) return null;
+
+    const mount = findOwn(el, ".tagline", boundary) || el;
+    return { id, permalink, el, mount };
+  }
+
+  function scan() {
+    scanPending = false;
+    if (!document.body) return;
+
+    refreshTheme();
+    pruneDisconnectedRecords();
+
+    const profilePage = isProfilePage();
+    const username = getUsername();
+    const comments = [];
+
+    if (profilePage) {
+      for (const el of document.querySelectorAll("shreddit-profile-comment")) {
+        const comment = readModernProfileComment(el);
+        if (comment) comments.push(comment);
+      }
+      for (const el of document.querySelectorAll(".thing.comment")) {
+        const comment = readOldComment(el, username, true);
+        if (comment) comments.push(comment);
+      }
+    } else if (username) {
+      for (const el of document.querySelectorAll("shreddit-comment")) {
+        const comment = readModernLiveComment(el, username);
+        if (comment) comments.push(comment);
+      }
+      for (const el of document.querySelectorAll(".thing.comment")) {
+        const comment = readOldComment(el, username, false);
+        if (comment) comments.push(comment);
+      }
+    }
+
+    for (const comment of comments) handleComment(comment);
+  }
+
+  function pruneDisconnectedRecords() {
+    for (const [id, record] of records) {
+      if (record.el.isConnected) continue;
+      records.delete(id);
+      if (record.badge && record.badge.isConnected) record.badge.remove();
+    }
+  }
+
+  function handleComment({ id, permalink, el, mount }) {
+    let record = records.get(id);
+
+    if (record) {
+      if (record.el !== el) {
+        // Same ID in a second live element: keep the badge on the first one.
+        if (record.el.isConnected) return;
+        if (record.badge && record.badge.isConnected) record.badge.remove();
+        records.delete(id);
+        record = null;
+      } else {
+        record.mount = mount;
+        if (!record.badge) {
+          createBadge(record, mount);
+          applyStatus(record);
+        } else if (!record.badge.isConnected || record.badge.parentElement !== mount) {
+          mount.appendChild(record.badge);
+        }
+        return;
+      }
+    }
+
+    // Freshly posted comments can appear before Reddit attaches a permalink.
+    // Do not create a record yet; a later scan will pick them up once it exists.
+    if (!permalink) return;
+
+    record = {
+      id,
+      permalink,
+      el,
+      mount,
+      badge: null,
+      status: "pending",
+      reason: "",
+      token: 0,
+      inQueue: false,
+    };
+    records.set(id, record);
+    createBadge(record, mount);
+    applyStatus(record);
+    enqueue(record, false);
+  }
+
+  function createBadge(record, mount) {
+    const badge = document.createElement("span");
+    badge.className = BADGE_CLASS;
+    badge.setAttribute("role", "button");
+    badge.setAttribute("tabindex", "0");
+    badge.dataset.rscCommentId = record.id;
+
+    badge.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      recheck(record);
+    });
+    badge.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      event.stopPropagation();
+      recheck(record);
+    });
+
+    record.badge = badge;
+    mount.appendChild(badge);
+  }
+
+  function buildTooltip(record) {
+    const suffix = " Click to re-check.";
+    switch (record.status) {
+      case "pending":
+        return "Checking public visibility…";
+      case "visible":
+        return `Publicly visible.${suffix}`;
+      case "removed":
+        return `Not publicly visible${record.reason ? ` (${record.reason})` : ""}.${suffix}`;
+      case "ratelimited":
+        return `Reddit rate-limited the check (HTTP 429).${suffix}`;
+      default:
+        return `Check failed${record.reason ? `: ${record.reason}` : ""}.${suffix}`;
+    }
+  }
+
+  function applyStatus(record) {
+    const badge = record.badge;
+    if (!badge) return;
+
+    const status = STATUS_TEXT[record.status] ? record.status : "error";
+    const palette = PALETTES[darkTheme ? "dark" : "light"][status];
+    const text = STATUS_TEXT[status];
+
+    badge.textContent = text;
+    badge.dataset.rscStatus = status;
+    badge.title = buildTooltip(record);
+    badge.setAttribute("aria-label", `${text.replace("● ", "")}. Click to re-check.`);
+
+    const s = badge.style;
+    s.cssText = "";
+    s.display = "inline-flex";
+    s.alignItems = "center";
+    s.justifyContent = "center";
+    s.verticalAlign = "middle";
+    s.boxSizing = "border-box";
+    s.width = "auto";
+    s.height = "auto";
+    s.minWidth = "0";
+    s.minHeight = "0";
+    s.maxWidth = "none";
+    s.float = "none";
+    s.clear = "none";
+    s.overflow = "visible";
+    s.padding = "2px 8px";
+    s.marginLeft = "8px";
+    s.borderRadius = "999px";
+    s.border = `1px solid ${palette.border}`;
+    s.backgroundColor = palette.bg;
+    s.backgroundImage = "none";
+    s.boxShadow = "none";
+    s.color = palette.fg;
+    s.fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    s.fontSize = "11px";
+    s.fontStyle = "normal";
+    s.fontWeight = "600";
+    s.lineHeight = "16px";
+    s.whiteSpace = "nowrap";
+    s.textAlign = "center";
+    s.textTransform = "none";
+    s.textDecoration = "none";
+    s.textIndent = "0";
+    s.textShadow = "none";
+    s.letterSpacing = "normal";
+    s.cursor = "pointer";
+    s.userSelect = "none";
+    s.opacity = "1";
+    s.position = "static";
+    s.transform = "none";
+    s.transition = "none";
+    s.animation = "none";
+    s.filter = "none";
+    s.pointerEvents = "auto";
+  }
+
+  function parseColor(value) {
+    const match = /^rgba?\(([^)]+)\)$/i.exec(value || "");
+    if (!match) return null;
+    const parts = match[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+    if (parts.length < 3 || parts.slice(0, 3).some(Number.isNaN)) return null;
+    return {
+      r: parts[0],
+      g: parts[1],
+      b: parts[2],
+      a: parts.length > 3 && !Number.isNaN(parts[3]) ? parts[3] : 1,
+    };
+  }
+
+  function luminance({ r, g, b }) {
+    return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+  }
+
+  function detectDarkTheme() {
+    for (const el of [document.querySelector("shreddit-app"), document.body, document.documentElement]) {
+      if (!el) continue;
+      const bg = parseColor(getComputedStyle(el).backgroundColor);
+      if (bg && bg.a > 0) return luminance(bg) < 0.45;
+    }
+    for (const el of [document.body, document.documentElement]) {
+      if (!el) continue;
+      const fg = parseColor(getComputedStyle(el).color);
+      if (fg && fg.a > 0) return luminance(fg) > 0.55;
+    }
+    return false;
+  }
+
+  function refreshTheme() {
+    const next = detectDarkTheme();
+    if (next === darkTheme) return;
+    darkTheme = next;
+    for (const record of records.values()) {
+      if (record.badge) applyStatus(record);
+    }
+  }
+
+  function isLiveRecord(record) {
+    return records.get(record.id) === record && record.el.isConnected;
+  }
+
+  function delay(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function enqueue(record, front) {
+    if (!isLiveRecord(record)) return;
+
+    if (record.inQueue) {
+      if (front) {
+        const index = queue.indexOf(record);
+        if (index > 0) {
+          queue.splice(index, 1);
+          queue.unshift(record);
+        }
+      }
+    } else {
+      record.inQueue = true;
+      if (front) queue.unshift(record);
+      else queue.push(record);
+    }
+    drainQueue();
+  }
+
+  function recheck(record) {
+    if (!isLiveRecord(record)) return;
+    // Bump the token so an in-flight response for the old check is ignored.
+    record.token += 1;
+    record.status = "pending";
+    record.reason = "";
+    applyStatus(record);
+    enqueue(record, true);
+  }
+
+  async function runCheck(record) {
+    record.token += 1;
+    const token = record.token;
+    let result;
+
+    try {
+      if (!publicCheck || typeof publicCheck.checkPublicComment !== "function") {
+        result = { status: "error", reason: "Public checker failed to load" };
+      } else {
+        result = await publicCheck.checkPublicComment(record.permalink, record.id);
+      }
+    } catch (error) {
+      result = { status: "error", reason: error?.message || String(error) };
+    } finally {
+      lastCheckFinishedAt = Date.now();
+    }
+
+    if (!isLiveRecord(record) || record.token !== token) return;
+
+    record.status = VALID_STATUSES.has(result?.status) ? result.status : "error";
+    record.reason = typeof result?.reason === "string" ? result.reason : "";
+    applyStatus(record);
+  }
+
+  async function drainQueue() {
+    if (busy) return;
+    busy = true;
+
+    try {
+      while (queue.length > 0) {
+        const record = queue.shift();
+        record.inQueue = false;
+        if (!isLiveRecord(record)) continue;
+
+        // Capture the token before waiting. If the user clicks the badge while
+        // this item is waiting out the rate limit, skip this stale run; the
+        // click already queued a fresh one at the front.
+        const ticket = record.token;
+        const waitMs = lastCheckFinishedAt + CHECK_INTERVAL_MS - Date.now();
+        if (waitMs > 0) await delay(waitMs);
+        if (!isLiveRecord(record) || record.token !== ticket) continue;
+
+        try {
+          await runCheck(record);
+        } catch (error) {
+          console.warn("[Reddit Shadowcheck] content check failed", error);
+        }
+      }
+    } finally {
+      busy = false;
+    }
+  }
+
+  function scheduleScan(delayMs = SCAN_DELAY_MS) {
+    if (scanPending) return;
+    scanPending = true;
+    window.setTimeout(() => {
+      scanPending = false;
+      scan();
+    }, delayMs);
+  }
+
+  function start() {
+    scan();
+
+    if (!document.body) {
+      document.addEventListener("DOMContentLoaded", start, { once: true });
+      return;
+    }
+
+    const observer = new MutationObserver(() => scheduleScan());
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "username",
+        "permalink",
+        "author",
+        "thingid",
+        "comment-id",
+        "data-fullname",
+        "data-permalink",
+        "data-author",
+      ],
+    });
+
+    window.addEventListener("popstate", () => scheduleScan(0));
+    window.addEventListener("hashchange", () => scheduleScan(0));
+  }
+
+  start();
+})();
