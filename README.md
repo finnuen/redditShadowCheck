@@ -1,6 +1,12 @@
+Direct download latest
+
+load unpacked  :  https://github.com/finnuen/redditShadowCheck/releases/latest/download/redditShadowCheck.zip
+
 # Reddit Shadowcheck
 
 A small Manifest V3 extension for Chromium browsers (Chrome, Edge, Brave) that puts a status pill on your own Reddit comments, so you can tell whether a comment is publicly visible or has been silently removed without opening an incognito window.
+
+![Removed badge under a Reddit comment](docs/removed-badge.png)
 
 ## Load it
 
@@ -70,4 +76,8 @@ node --test tests/content.test.mjs
 
 The browser-side fixtures in `tests/fixtures/` use a mock `fetch` that returns synthetic public pages, so thread batching, profile batching, fallback checks, the queue, cooldowns, re-checks, nested comments, removal placeholders, block/login pages, template-wrapped comments and old/new Reddit DOM shapes can be exercised without contacting Reddit. Serve the repository root with any static file server and open a fixture; the live-thread fixture runs its fresh-comment and click-recheck timers over about seven seconds.
 
-Version: `1.2`. No GitHub release has been cut yet; there is no release download page to link to at the moment.
+Version: `1.2`.
+
+## License
+
+Apache License 2.0. See `LICENSE`.
