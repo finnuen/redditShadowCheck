@@ -18,10 +18,20 @@
   </div>
 
   <script>
-    try { history.replaceState(null, "", "/user/alice/old/"); } catch {}
+    try { history.replaceState(null, "", "/user/alice/comments/"); } catch {}
   </script>
   <script src="/tests/fixtures/mock-reddit.js"></script>
   <script src="/reddit-shadowcheck/reddit-html.js"></script>
   <script src="/reddit-shadowcheck/content.js"></script>
+  <script>
+    setTimeout(() => {
+      const report = document.createElement("pre");
+      report.id = "profile-report";
+      report.textContent = JSON.stringify({
+        sent: window.__rscSent.map((m) => ({ key: m.key, at: m.at })),
+      });
+      document.body.appendChild(report);
+    }, 3000);
+  </script>
 </body>
 </html>

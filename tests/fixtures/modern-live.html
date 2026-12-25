@@ -17,14 +17,14 @@
             <div slot="commentMeta"><span>bob</span></div>
             <div>Someone else's comment</div>
           </shreddit-comment>
-          <shreddit-comment author="alice" thingid="t1_rate1" permalink="/r/test/comments/post1/title/rate1/">
+          <shreddit-comment author="alice" thingid="t1_err1" permalink="/r/test/comments/postErr/title/err1/">
+            <div slot="commentMeta"><span>alice</span></div>
+            <div>Error comment</div>
+          </shreddit-comment>
+          <shreddit-comment author="alice" thingid="t1_rate1" permalink="/r/test/comments/postRate/title/rate1/">
             <div slot="commentMeta"><span>alice</span></div>
             <div>Rate limited comment</div>
           </shreddit-comment>
-        </shreddit-comment>
-        <shreddit-comment author="alice" thingid="t1_err1" permalink="/r/test/comments/post1/title/err1/">
-          <div slot="commentMeta"><span>alice</span></div>
-          <div>Error comment</div>
         </shreddit-comment>
       </shreddit-comment>
 
@@ -62,7 +62,7 @@
       report.id = "report";
       report.textContent = JSON.stringify({
         sent: window.__rscSent.map((m) => ({
-          id: m.id,
+          key: m.key,
           at: m.at,
           credentials: m.credentials,
           accept: m.accept,

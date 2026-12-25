@@ -13,7 +13,7 @@ const htmlCheck = require(path.join(extensionDir, "reddit-html.js"));
 
 test("manifest is a minimal MV3 extension that loads the HTML checker first", () => {
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.1");
+  assert.equal(manifest.version, "1.2");
   assert.deepEqual(manifest.permissions, []);
   assert.deepEqual(manifest.host_permissions, ["*://*.reddit.com/*"]);
   assert.equal(manifest.background, undefined);
@@ -60,6 +60,34 @@ test("publicPageUrl rejects non-Reddit hosts and non-thread paths", () => {
   ]) {
     assert.equal(htmlCheck.publicPageUrl(permalink), null, `permalink: ${String(permalink)}`);
   }
+});
+
+test("threadUrlFromPermalink strips the slug and comment id", () => {
+  assert.equal(
+    htmlCheck.threadUrlFromPermalink(
+      "https://www.reddit.com/r/test/comments/post1/some_title/abc123/?utm_source=share"
+    ),
+    "https://www.reddit.com/r/test/comments/post1/"
+  );
+  assert.equal(
+    htmlCheck.threadUrlFromPermalink(
+      "/r/test/comments/post1/title/comment/xyz789/"
+    ),
+    "https://www.reddit.com/r/test/comments/post1/"
+  );
+  assert.equal(htmlCheck.threadUrlFromPermalink("/user/alice/"), null);
+});
+
+test("publicProfileUrl canonicalizes profile paths and keeps sort controls", () => {
+  assert.equal(
+    htmlCheck.publicProfileUrl("/user/alice/comments/", "?sort=top&t=all&utm_source=share"),
+    "https://www.reddit.com/user/alice/comments/?sort=top&t=all"
+  );
+  assert.equal(
+    htmlCheck.publicProfileUrl("/u/alice", "?utm_source=share"),
+    "https://www.reddit.com/user/alice/comments/"
+  );
+  assert.equal(htmlCheck.publicProfileUrl("/r/test/", ""), null);
 });
 
 test("recognizes every public removal placeholder", () => {
@@ -127,13 +155,31 @@ test("checkPublicComment fetches the logged-out HTML page with credentials omitt
   assert.deepEqual(result, { status: "error", reason: "HTML parser unavailable" });
 });
 
-test("HTTP 429 maps to ratelimited", async () => {
+test("HTTP 429 maps to ratelimited and carries a cooldown", async () => {
   const result = await htmlCheck.checkPublicComment(
     "/r/test/comments/post1/title/limited1/",
     "limited1",
     { fetchImpl: async () => ({ ok: false, status: 429, text: async () => "" }) }
   );
-  assert.deepEqual(result, { status: "ratelimited", reason: "HTTP 429 from Reddit" });
+  assert.deepEqual(result, {
+    status: "ratelimited",
+    reason: "HTTP 429 from Reddit",
+    retryAfterMs: 10000,
+  });
+
+  const withHeader = await htmlCheck.checkPublicComment(
+    "/r/test/comments/post1/title/limited1/",
+    "limited1",
+    {
+      fetchImpl: async () => ({
+        ok: false,
+        status: 429,
+        headers: { get: (name) => (name.toLowerCase() === "retry-after" ? "3" : null) },
+        text: async () => "",
+      }),
+    }
+  );
+  assert.equal(withHeader.retryAfterMs, 3000);
 });
 
 test("HTTP 403 reports a Reddit block rather than a removal", async () => {
@@ -144,6 +190,46 @@ test("HTTP 403 reports a Reddit block rather than a removal", async () => {
   );
   assert.equal(result.status, "error");
   assert.match(result.reason, /HTTP 403/);
+  assert.equal(result.retryAfterMs, 30000);
+});
+
+test("thread and profile batch fetchers reject non-Reddit URLs before fetching", async () => {
+  let fetched = 0;
+  const fetchImpl = async () => {
+    fetched += 1;
+    return { ok: true, status: 200, text: async () => "" };
+  };
+
+  for (const url of ["https://evil.example/r/test/comments/post1/", "javascript:alert(1)", ""]) {
+    const thread = await htmlCheck.checkPublicThread(url, ["id1"], { fetchImpl });
+    assert.equal(thread.ok, false);
+    assert.equal(thread.reason, "Invalid thread URL");
+
+    const profile = await htmlCheck.checkPublicProfile(url, { fetchImpl });
+    assert.equal(profile.ok, false);
+    assert.equal(profile.reason, "Invalid profile URL");
+  }
+  assert.equal(fetched, 0);
+});
+
+test("thread batch fetch uses the shared thread URL and omits credentials", async () => {
+  const calls = [];
+  const result = await htmlCheck.checkPublicThread(
+    "https://www.reddit.com/r/test/comments/post1/",
+    ["vis1", "rem1"],
+    {
+      fetchImpl: async (url, init) => {
+        calls.push({ url, init });
+        return { ok: true, status: 200, url, text: async () => "<html><body></body></html>" };
+      },
+    }
+  );
+
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, "https://www.reddit.com/r/test/comments/post1/");
+  assert.equal(calls[0].init.credentials, "omit");
+  assert.equal(result.ok, false);
+  assert.equal(result.reason, "HTML parser unavailable");
 });
 
 test("other HTTP, network, read and timeout failures map to error", async () => {

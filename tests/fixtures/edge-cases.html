@@ -7,24 +7,31 @@
 <body>
   <shreddit-app username="alice">
     <main>
-      <shreddit-comment author="alice" thingid="t1_block1" permalink="/r/test/comments/post1/title/block1/">
-        <div slot="commentMeta"><span>alice</span></div>
-        <div>Public page is a network-security block page</div>
-      </shreddit-comment>
-
-      <shreddit-comment author="alice" thingid="t1_login1" permalink="/r/test/comments/post1/title/login1/">
-        <div slot="commentMeta"><span>alice</span></div>
-        <div>Public page is a login wall</div>
-      </shreddit-comment>
-
-      <shreddit-comment author="alice" thingid="t1_media1" permalink="/r/test/comments/post1/title/media1/">
+      <!-- Order matters: media/empty/login resolve before block1, and after1
+           must be stopped by the block without ever being fetched. -->
+      <shreddit-comment author="alice" thingid="t1_media1" permalink="/r/test/comments/postMedia/title/media1/">
         <div slot="commentMeta"><span>alice</span></div>
         <div>Media-only comment</div>
       </shreddit-comment>
 
-      <shreddit-comment author="alice" thingid="t1_empty1" permalink="/r/test/comments/post1/title/empty1/">
+      <shreddit-comment author="alice" thingid="t1_empty1" permalink="/r/test/comments/postEmpty/title/empty1/">
         <div slot="commentMeta"><span>alice</span></div>
         <div>Empty public comment element</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="alice" thingid="t1_login1" permalink="/r/test/comments/postLogin/title/login1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Public page is a login wall</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="alice" thingid="t1_block1" permalink="/r/test/comments/postBlock/title/block1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Public page is a network-security block page</div>
+      </shreddit-comment>
+
+      <shreddit-comment author="alice" thingid="t1_after1" permalink="/r/test/comments/postAfter/title/after1/">
+        <div slot="commentMeta"><span>alice</span></div>
+        <div>Queued after the block; must not be fetched</div>
       </shreddit-comment>
     </main>
   </shreddit-app>
@@ -32,5 +39,15 @@
   <script src="/tests/fixtures/mock-reddit.js"></script>
   <script src="/reddit-shadowcheck/reddit-html.js"></script>
   <script src="/reddit-shadowcheck/content.js"></script>
+  <script>
+    setTimeout(() => {
+      const report = document.createElement("pre");
+      report.id = "edge-report";
+      report.textContent = JSON.stringify({
+        sent: window.__rscSent.map((m) => ({ key: m.key, at: m.at })),
+      });
+      document.body.appendChild(report);
+    }, 4500);
+  </script>
 </body>
 </html>
